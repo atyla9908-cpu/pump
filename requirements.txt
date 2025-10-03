@@ -1,1 +1,38 @@
- 
+# Web Framework
+fastapi
+uvicorn[standard]
+
+# Telegram Bot
+aiogram
+
+# Database & ORM
+sqlalchemy[asyncio]
+psycopg2-binary
+alembic
+asyncpg
+
+# Caching
+redis
+
+# HTTP Requests
+httpx
+
+# Data Handling & Validation
+pydantic
+pydantic-settings
+
+# Scheduling
+apscheduler
+
+# Utilities
+python-dotenv
+pandas
+
+# For NLP/Sentiment (optional, can be expanded)
+# nltk
+# textblob
+# transformers
+# vaderSentiment
+
+# Security
+cryptography
