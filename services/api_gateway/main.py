@@ -6,8 +6,8 @@ from aiogram import Bot, Dispatcher, types
 from fastapi import FastAPI, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..telegram_bot.bot import bot, dp, setup_bot
-from ..data_ingestion.scheduler import setup_scheduler_jobs
+from services.telegram_bot.bot import bot, dp, setup_bot
+from services.data_ingestion.scheduler import setup_scheduler_jobs
 from db.session import get_db_session, engine
 from db.base import Base
 
@@ -39,29 +39,43 @@ async def lifespan(app: FastAPI):
     """
     print("Application starting up...")
 
-    # Setup database
-    async with engine.begin() as conn:
-        # Use this to create tables if not using Alembic for the first time
-        # await conn.run_sync(Base.metadata.create_all)
-        print("Database connection established.")
+    # Setup database - Uncomment if you need to create tables initially without Alembic
+    # async with engine.begin() as conn:
+    #     await conn.run_sync(Base.metadata.create_all)
+    print("Database connection ready.")
 
     # Setup Telegram bot and its handlers
     await setup_bot()
 
-    # Setup and start the scheduler
+    # Setup and start the scheduler for data ingestion
+    # Note: For now, we assume the scheduler runs within the API service.
+    # In a larger setup, this might be a separate worker.
     scheduler = setup_scheduler_jobs()
     scheduler.start()
+    print("Data ingestion scheduler started.")
 
-    # Register webhook
-    webhook_url = f"https://your-public-domain.com/webhook/{bot.token}" # Replace with your actual domain
-    await bot.set_webhook(webhook_url)
-    print(f"Webhook set to {webhook_url}")
+    # Set webhook. IMPORTANT: Replace with your actual public domain or ngrok URL for development.
+    # The webhook URL must be accessible from the internet.
+    # For local dev, use ngrok: `ngrok http 8000` and use the https URL it provides.
+    # Example: WEBHOOK_BASE_URL = "https://your-ngrok-url.ngrok-free.app"
+    WEBHOOK_BASE_URL = "https://your-public-domain.com" # Replace this!
+    webhook_url = f"{WEBHOOK_BASE_URL}/webhook/{bot.token}"
+
+    # Check current webhook status and set if necessary
+    current_webhook = await bot.get_webhook_info()
+    if current_webhook.url != webhook_url:
+        await bot.set_webhook(webhook_url)
+        print(f"Webhook set to {webhook_url}")
+    else:
+        print("Webhook is already set correctly.")
 
     yield # Application is now running
 
     print("Application shutting down...")
     # Stop scheduler
-    scheduler.shutdown()
+    if scheduler.running:
+        scheduler.shutdown()
+        print("Scheduler shut down.")
     # Remove webhook
     await bot.delete_webhook()
     print("Webhook removed.")
@@ -72,16 +86,16 @@ async def lifespan(app: FastAPI):
 
 # --- FastAPI Application ---
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(title="Trading Bot API", lifespan=lifespan)
 
-# Add the DB session middleware to the dispatcher
+# Add the DB session middleware to the dispatcher to inject db_session into handlers
 dp.update.middleware(DBSessionMiddleware(session_provider=get_db_session))
 
 
 @app.post("/webhook/{token}")
 async def bot_webhook(request: Request, token: str):
     """
-    Endpoint to receive updates from Telegram.
+    Endpoint to receive updates from Telegram via webhook.
     """
     if token != bot.token:
         return Response(status_code=401)
@@ -91,15 +105,9 @@ async def bot_webhook(request: Request, token: str):
     return Response(status_code=200)
 
 
-@app.get("/")
-def read_root():
+@app.get("/health", tags=["Monitoring"])
+def health_check():
     """
     Root endpoint for health checks.
     """
     return {"status": "ok", "project": "Crypto Whale Trading Bot"}
-
-
-# Note: The `uvicorn` command in the `docker-compose.yml` file will run this app.
-# The webhook URL needs to be publicly accessible. For local development,
-# a tool like `ngrok` is required to expose the local server to the internet.
-# For production, this will be the public domain of the server.
